@@ -281,8 +281,15 @@ def runs(bins):
     return out
 
 
-def strokes(bins):
-    """('circle' | 'cross' | None) for the inked angular bins of one annulus."""
+# A cross-out stroke runs well past the bubble; scribbled fills also spill a
+# little past it, sometimes on opposite sides. Arms reaching this far (in
+# bubble radii) are a cross for sure; shorter ones may be either.
+SURE_CROSS = 1.7
+
+
+def strokes(ink, ring):
+    """('circle' | 'cross' | 'short cross' | None) for the pen strokes in one annulus."""
+    bins = bin_ink(ink, ring)
     if bins.mean() >= 0.7:
         return "circle"
     # A pen stroke through the bubble leaves two narrow arms on opposite sides;
@@ -293,11 +300,21 @@ def strokes(bins):
     # Only arms leaning off the vertical and horizontal: the printed form has
     # small dashes straight above and below some bubbles.
     arms = [(c, w) for c, w in arms if abs(((c + 0.5) * 360 / NBINS - 45) % 90 - 45) >= 15]
-    for i, (a, _) in enumerate(arms):
-        for b, _ in arms[i + 1:]:
+
+    def reach(centre, width):
+        sel = ink & ring & np.isin(_bin, [int(round(centre - (width - 1) / 2 + k)) % NBINS
+                                          for k in range(width)])
+        return _rr[sel].max() / R
+
+    longest = None
+    for i, (a, wa) in enumerate(arms):
+        for b, wb in arms[i + 1:]:
             if abs(abs(a - b) - NBINS / 2) <= 1.5:
-                return "cross"
-    return None
+                shorter = min(reach(a, wa), reach(b, wb))
+                longest = shorter if longest is None else max(longest, shorter)
+    if longest is None:
+        return None
+    return "cross" if longest >= SURE_CROSS else "short cross"
 
 
 RING = np.abs(_rr - R) <= 1.5
@@ -333,8 +350,8 @@ def measure(page, x, y, reach):
     """
     patch = page.img[y - 40:y + 41, x - 40:x + 41]
     ink = patch < INK
-    near = strokes(bin_ink(ink, NEAR & (_rr <= reach * R)))
-    far = strokes(bin_ink(ink, FAR & (_rr <= reach * R))) if reach > 2 else None
+    near = strokes(ink, NEAR & (_rr <= reach * R))
+    far = strokes(ink, FAR & (_rr <= reach * R)) if reach > 2 else None
     d = 255 - patch
     # The lightest paper around the bubble: row shading counts, a fill spilling
     # over the ring does not.
@@ -342,6 +359,7 @@ def measure(page, x, y, reach):
     return {
         "fill": float(d[INSIDE].mean() - paper),
         "crossed": "cross" in (near, far),
+        "maybe_crossed": "short cross" in (near, far) and "cross" not in (near, far),
         "circled": "circle" in (near, far),
         "xy": (x, y),
     }
@@ -359,14 +377,14 @@ def grade(bubbles, base, level):
         b["state"] = "filled" if f >= full else "faint" if f >= base + 14 else "empty"
         # Strokes around a bubble with nothing in it change no answer.
         if b["state"] == "empty":
-            b["crossed"] = b["circled"] = False
+            b["crossed"] = b["maybe_crossed"] = b["circled"] = False
 
 
 def describe(labels, bubbles):
     parts = []
     for lab, b in zip(labels, bubbles):
         tags = [b["state"]] if b["state"] != "empty" else []
-        tags += [t for t in ("crossed", "circled") if b[t]]
+        tags += [t for t in ("crossed", "circled") if b[t]] + (["crossed?"] if b["maybe_crossed"] else [])
         if tags:
             parts.append(f"{lab}:{'+'.join(tags)}")
     return " ".join(parts) or "no marks"
@@ -376,6 +394,9 @@ def decide(labels, bubbles):
     """Return (value, rule) where value is a label, '' for blank or None for review."""
     if any(b["crossed"] and b["circled"] for b in bubbles):
         return None, "a bubble is both crossed out and circled"
+    maybe = [l for l, b in zip(labels, bubbles) if b["maybe_crossed"]]
+    if maybe:
+        return None, f"short strokes past the bubble: crossed out or a messy fill? ({''.join(maybe)})"
     live = [(l, b) for l, b in zip(labels, bubbles) if b["state"] != "empty" and not b["crossed"]]
     filled = [(l, b) for l, b in live if b["state"] == "filled"]
     faint = [(l, b) for l, b in live if b["state"] == "faint"]
@@ -409,7 +430,7 @@ def count_questions(page):
         x, y = (int(round(v)) for v in page.to_page(*answer_centres(q)[0]))
         best = max(ring_contrast(page, x + dx, y + dy)
                    for dy in range(-4, 5) for dx in range(-4, 5))
-        if best < 40:                           # printed rings score 60-110, paper 0
+        if best < 15:                           # printed rings score 37-110 (light prints are low), paper 0
             return q
     return MAX_Q
 
