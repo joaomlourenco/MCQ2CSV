@@ -570,6 +570,7 @@ def load_roster(path):
     return roster
 
 
+OVERRIDES_PATH_FILE = "overrides-path.txt"   # in OUTDIR: which overrides file the run used
 DECISION_COLS = ["sheet", "student", "field", "value", "decided_by", "reason", "marks"]
 REVIEW_COLS = ["sheet", "student", "field", "problem", "marks", "image", "decision"]
 
@@ -712,6 +713,8 @@ def main():
         (out / "roster.csv").unlink(missing_ok=True)
     write("decisions.csv", decisions, DECISION_COLS)
     write("review.csv", review, REVIEW_COLS)
+    # review.py saves decisions to the same overrides file this run read.
+    (out / OVERRIDES_PATH_FILE).write_text(str(ov_path.resolve()), encoding="utf-8")
 
     for sheet, field in overrides.keys() - used:
         print(f"warning: override {sheet},{field} matched no sheet", file=sys.stderr)
@@ -724,8 +727,7 @@ def main():
     print(f"{len(answers)} sheets, {len(decisions)} decisions logged, {pending} to review -> {out}/",
           file=sys.stderr)
     if pending:
-        extra = "" if ov_path == out.parent / "overrides.csv" else f" --overrides {ov_path}"
-        print(f"decide them with:  {PYTHON} {Path(__file__).parent / 'review.py'} {out}{extra}",
+        print(f'decide them with:  {PYTHON} "{Path(__file__).parent / "review.py"}" "{out}"',
               file=sys.stderr)
 
 

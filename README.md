@@ -116,7 +116,10 @@ immediately:
 - `review.csv` records it, so the page shows it the next time.
 
 Click a selected toggle again to undo it. Stop the page with Ctrl-C. For another
-output folder: `python3 review.py OUTDIR [--overrides FILE] [--port N]`.
+output folder: `python3 review.py OUTDIR [--port N]` (the end of each `mcq2csv.py`
+run prints this command). The page saves to the same `overrides.csv` that
+`mcq2csv.py` read, which it records in `OUTDIR/overrides-path.txt`, and prints that
+path when it starts.
 
 ## Your decisions: `overrides.csv`
 

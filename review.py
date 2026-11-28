@@ -23,7 +23,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from mcq2csv import CSV_ENCODING, DECISION_COLS, REVIEW_COLS
+from mcq2csv import CSV_ENCODING, DECISION_COLS, OVERRIDES_PATH_FILE, REVIEW_COLS
 
 NO_ANSWER = "-"
 
@@ -381,13 +381,20 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out", nargs="?", default=str(Path(__file__).resolve().parent / "out"),
                     help="mcq2csv.py output folder (default: out/ beside this script)")
-    ap.add_argument("--overrides", help="overrides CSV (default: overrides.csv beside OUTDIR)")
+    ap.add_argument("--overrides", help="overrides CSV (default: the one mcq2csv.py used for OUTDIR)")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
 
     out = Path(args.out).resolve()
-    store = Store(out, Path(args.overrides) if args.overrides else out.parent / "overrides.csv")
+    if args.overrides:
+        ov_path = Path(args.overrides)
+    elif (out / OVERRIDES_PATH_FILE).exists():
+        ov_path = Path((out / OVERRIDES_PATH_FILE).read_text(encoding="utf-8").strip())
+    else:                                       # output from an older mcq2csv.py
+        ov_path = out.parent / "overrides.csv"
+    store = Store(out, ov_path)
+    print(f"Decisions are saved to {ov_path}")
     server = HTTPServer(("127.0.0.1", args.port), make_handler(store))
     url = f"http://localhost:{args.port}/"
     print(f"Review page: {url}  (Ctrl-C to stop)")
